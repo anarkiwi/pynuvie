@@ -33,5 +33,6 @@ jobs:
           ruff check src tests
           black --check src tests research
           pylint src tests
+          pysayme check research/nuviemaker_flibug/dis6502.py --behaviour --dist dejennings numpy
       - name: Test
-        run: pytest   # coverage + --cov-fail-under=85 come from pyproject addopts
+        run: python -m pytest -n auto   # coverage + --cov-fail-under=85 come from pyproject addopts

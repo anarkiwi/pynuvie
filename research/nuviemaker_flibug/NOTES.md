@@ -136,4 +136,4 @@ dumps RAM-under-ROM. Build the disk with `c1541` (format, write
 - `lv_displayer.bin` — NUVIEmaker's generated displayer for `lv.nuf` (correct).
 - `lv_slot.bin` — NUVIEmaker's packed REU bank 0 for `lv.nuf` (renders correctly).
 - `nm_code.bin` ($0800-$2400), `nm_high.bin` ($c000-$ffff) — NUVIEmaker code dumps.
-- `dis6502.py` — minimal 6502 disassembler. `vd_*.py` — oracle drivers.
+- `dis6502.py` — 6510 disassembler using dejennings (install with `pip install -e ".[research]"`). `vd_*.py` — oracle drivers.

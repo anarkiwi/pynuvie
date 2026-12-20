@@ -23,7 +23,8 @@ dependencies = []
 
 [project.optional-dependencies]
 image = ["Pillow>=9.0", "numpy>=1.20"]
-dev = ["pytest>=7", "pytest-cov", "Pillow>=9.0", "numpy>=1.20", "numba>=0.58",
+research = ["dejennings>=0.6.0", "numpy>=1.20"]
+dev = ["dejennings>=0.6.0", "pytest-xdist", "pysayme>=0.14", "pytest>=7", "pytest-cov", "Pillow>=9.0", "numpy>=1.20", "numba>=0.58",
        "build", "ruff", "black>=24", "pylint>=3.3"]
 
 [project.urls]
@@ -47,6 +48,7 @@ fallback_version = "0.0.0"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-q --cov=nuvie --cov-report=term-missing --cov-fail-under=85"
 
 [tool.ruff]
@@ -62,7 +64,7 @@ target-version = ["py312"]
 ignored-modules = ["numba"]
 # tests/integration scripts share helper modules from their own directory and run
 # with src/ on the path; let pylint resolve them the same way pytest does.
-init-hook = 'import sys; sys.path[:0] = ["src", "tests/integration"]'
+init-hook = 'import sys; sys.path[:0] = [".", "src", "tests/integration"]'
 
 [tool.pylint."messages control"]
 # Keep the checks that matter (errors + unused imports/vars/args); silence the
