@@ -88,6 +88,7 @@ def _cmd_encode(args) -> int:
         backend=args.backend,
         mufflon_bin=args.mufflon_bin,
         workers=args.workers,
+        progress=True,
     )
     print(f"encoded {n} frames from {args.video} to {args.out}")
     if args.music:
@@ -106,7 +107,14 @@ def _cmd_music(args) -> int:
 def _cmd_testpattern(args) -> int:
     from .testpattern import build
 
-    movie = build(args.out, n=args.frames, style=args.style, backend=args.backend)
+    movie = build(
+        args.out,
+        n=args.frames,
+        style=args.style,
+        backend=args.backend,
+        workers=args.workers,
+        progress=True,
+    )
     print(f"wrote {movie.count_frames()}-frame test pattern to {args.out}")
     return 0
 
@@ -165,6 +173,9 @@ def main(argv=None) -> int:
     pt.add_argument("-n", "--frames", type=int, default=64)
     pt.add_argument("--style", choices=("colour", "greyscale"), default="colour")
     pt.add_argument("--backend", choices=("clean", "mufflon"), default="clean")
+    pt.add_argument(
+        "--workers", type=int, default=0, help="parallel encode workers (0=auto per CPU, 1=serial)"
+    )
     pt.set_defaults(func=_cmd_testpattern)
 
     args = p.parse_args(argv)

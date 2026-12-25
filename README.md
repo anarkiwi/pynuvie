@@ -23,11 +23,8 @@ as the C64 would show it — full colour and greyscale, 16 colours, 320×200:
 
 ```sh
 pip install pynuvie          # core library + CLI
-pip install pynuvie[image]   # also decode/encode images (needs Pillow + numpy)
+pip install pynuvie[image]   # also decode/encode images (Pillow, numpy, numba, tqdm)
 ```
-
-`numba` (in the `dev` extra) is an optional accelerator for the encoder; it is not
-required and does not change the output.
 
 ## Library
 

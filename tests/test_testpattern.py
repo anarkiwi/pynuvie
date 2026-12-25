@@ -17,8 +17,8 @@ def test_frames_animate():
     # consecutive frames must differ (the sweeping block / counter move)
     from nuvie.testpattern import make_frame
 
-    a = list(make_frame(0).getdata())
-    b = list(make_frame(7).getdata())
+    a = make_frame(0).tobytes()
+    b = make_frame(7).tobytes()
     assert a != b
 
 

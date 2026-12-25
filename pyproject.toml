@@ -16,16 +16,23 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Multimedia :: Graphics",
     "Topic :: System :: Emulators",
 ]
 dependencies = []
 
 [project.optional-dependencies]
-image = ["Pillow>=9.0", "numpy>=1.20"]
-research = ["dejennings>=0.6.0", "numpy>=1.20", "vice-driver>=0.13.0"]
-dev = ["dejennings>=0.6.0", "pytest-xdist", "pysayme>=0.14", "pytest>=7", "pytest-cov", "Pillow>=9.0", "numpy>=1.20", "numba>=0.58",
-       "build", "ruff", "black>=24", "pylint>=3.3"]
+image = ["Pillow>=9.0", "numpy>=1.26", "numba>=0.59", "tqdm>=4.60"]
+research = ["dejennings>=0.6.0", "numpy>=1.26", "vice-driver>=0.13.0"]
+dev = [
+    "pynuvie[image]",
+    "dejennings>=0.6.0",
+    "pytest>=7", "pytest-cov", "pytest-xdist",
+    "pysayme>=0.14", "ruff", "black>=24", "pylint>=3.3",
+    "build",
+]
 
 [project.urls]
 Homepage = "https://github.com/anarkiwi/pynuvie"
@@ -60,8 +67,6 @@ line-length = 100
 target-version = ["py312"]
 
 [tool.pylint.main]
-# numba is imported lazily inside functions; don't fail if it isn't installed.
-ignored-modules = ["numba"]
 # tests/integration scripts share helper modules from their own directory and run
 # with src/ on the path; let pylint resolve them the same way pytest does.
 init-hook = 'import sys; sys.path[:0] = [".", "src", "tests/integration"]'

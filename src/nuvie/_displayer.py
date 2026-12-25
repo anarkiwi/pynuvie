@@ -26,7 +26,7 @@ byte-exact against its generated displayers for two independent inputs -- see
 
 from __future__ import annotations
 
-from functools import lru_cache
+from ._resources import data_bytes
 
 DISPLAYER_LEN = 0x0EE4  # 3812 bytes ($1000-$1EE3)
 
@@ -60,17 +60,10 @@ def _decode(value: int, sprite_reg: int):
     return value, 0x20 | hi  # flibug colour switch -> STY $d0(hi|$20)
 
 
-@lru_cache(maxsize=1)
-def _template() -> bytes:
-    from .pack import _data_path
-
-    return bytes(_data_path("displayer_template.bin").read_bytes())
-
-
 def generate(body: bytes) -> bytes:
     """Build the 3812-byte per-frame displayer for a NUFLI ``body`` (the colour
     table at :data:`COLOUR_COLS`). Returns the displayer bytes for C64 ``$1000``."""
-    out = bytearray(_template())
+    out = bytearray(data_bytes("displayer_template.bin"))
     for x in range(100):
         phase = x & 3
         start = _PHASE_START[phase]

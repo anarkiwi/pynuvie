@@ -35,4 +35,4 @@ jobs:
           pylint src tests
           pysayme check research/nuviemaker_flibug/dis6502.py --behaviour --dist dejennings numpy
       - name: Test
-        run: python -m pytest -n auto   # coverage + --cov-fail-under=85 come from pyproject addopts
+        run: python -m pytest -n auto --dist=worksteal   # coverage gate comes from pyproject addopts

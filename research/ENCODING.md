@@ -8,7 +8,7 @@ Background notes that used to live in the README. For the format itself see
 
 `NufliImage.from_image(img, backend=...)` has two encoders:
 
-* **`clean`** (default, pure-Python, no external tools) — `nuvie._clean`. A
+* **`clean`** (default, no external tools) — `nuvie._clean`. A
   clean-slate, FLI-structure-aware encoder. It does *not* reimplement mufflon.
 * **`mufflon`** — `nuvie._mufflon_driver` shells out to Crest's real `mufflon`
   binary (set `NUVIE_MUFFLON` or pass `mufflon_bin=`). The original tool's
@@ -36,8 +36,10 @@ look. The clean encoder instead **co-designs the dither with the FLI structure**
   at roughly mufflon's MSE while keeping the texture.
 
 The encoder works in YUV with perceptual channel weights and is deterministic.
-`numba` JITs the dither and the per-cell cost geometry; output is byte-identical
-with or without it.
+The colour search and the dither are `numba` kernels (`nuvie._clean`, and
+`nuvie._flibug` for the left edge). They use plain IEEE arithmetic and no BLAS, so
+the same input gives the same bytes on every machine;
+`tests/integration/bench_encode.py` times the stages and prints output digests.
 
 ## Packer parity (byte-identical to NUVIEmaker)
 

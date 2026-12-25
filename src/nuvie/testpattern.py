@@ -74,8 +74,17 @@ def frames(n: int = 64, style: str = "colour") -> Iterator:
         yield make_frame(i, style)
 
 
-def build(out_path: str, n: int = 64, style: str = "colour", backend: str = "clean"):
+def build(
+    out_path: str,
+    n: int = 64,
+    style: str = "colour",
+    backend: str = "clean",
+    workers: int = 1,
+    progress: bool = False,
+):
     """Encode an ``n``-frame showcase test pattern into a playable NUVIE ``.reu``."""
     from .pack import build_movie
 
-    return build_movie(frames(n, style), out_path, backend=backend)
+    return build_movie(
+        frames(n, style), out_path, backend=backend, workers=workers, progress=progress
+    )
