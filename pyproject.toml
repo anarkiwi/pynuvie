@@ -23,7 +23,7 @@ dependencies = []
 
 [project.optional-dependencies]
 image = ["Pillow>=9.0", "numpy>=1.20"]
-research = ["dejennings>=0.6.0", "numpy>=1.20"]
+research = ["dejennings>=0.6.0", "numpy>=1.20", "vice-driver>=0.13.0"]
 dev = ["dejennings>=0.6.0", "pytest-xdist", "pysayme>=0.14", "pytest>=7", "pytest-cov", "Pillow>=9.0", "numpy>=1.20", "numba>=0.58",
        "build", "ruff", "black>=24", "pylint>=3.3"]
 
