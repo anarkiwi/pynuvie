@@ -14,16 +14,10 @@ the C64 memory image of a frame for analysis.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from functools import lru_cache
-from importlib.resources import files
 
-
-def _load_raw() -> list:
-    return json.loads((files("nuvie.data") / "slotmap.json").read_text(encoding="utf-8"))
-
-
+from ._resources import data_json
 from .reu import PART1_SIZE, PART2_BASE
 
 
@@ -50,7 +44,10 @@ def runs() -> list[Run]:
     """The slot->C64 transfer runs used by the reference player.
 
     ``slot`` is an index into the 21840-byte part1+part2 frame slot."""
-    return [Run(bank_offset_to_slot_index(r["slot"]), r["c64"], r["len"]) for r in _load_raw()]
+    return [
+        Run(bank_offset_to_slot_index(r["slot"]), r["c64"], r["len"])
+        for r in data_json("slotmap.json")
+    ]
 
 
 def coverage() -> int:
@@ -59,7 +56,7 @@ def coverage() -> int:
 
 
 def scatter(slot_bytes: bytes) -> bytearray:
-    """Scatter a 21840-byte frame slot into a 64 KiB C64 memory image.
+    """Scatter a 21840-byte frame slot into a full C64 memory image.
 
     Bytes not covered by the (partial) map are left zero. The result mirrors
     what the player DMAs into RAM before displaying the frame.

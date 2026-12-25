@@ -2,7 +2,11 @@ import pytest
 
 from nuvie.playlist import Playlist, Token
 from nuvie.reu import (
+    AUX_OFFSET,
+    BANK_SIZE,
     MAX_FRAMES,
+    PLAYLIST_FIRST_BANK,
+    PLAYLIST_SIZE,
     REU_SIZE,
     SLOT_SIZE,
     Control,
@@ -109,3 +113,35 @@ def test_bytes_roundtrip_preserves_everything():
 def test_rejects_wrong_size():
     with pytest.raises(ValueError):
         Nuvie.from_bytes(b"\x00" * 100)
+
+
+def test_playlist_bytes_land_in_aux_blocks_of_banks_16_up():
+    m = Nuvie()
+    data = bytes((j * 7 + 3) & 0xFF for j in range(PLAYLIST_SIZE))
+    m.set_playlist_bytes(data)
+    raw = m.to_bytes()
+    for j in (0, 1, 15, 16, 17, 255, 1000, PLAYLIST_SIZE - 1):
+        off = (PLAYLIST_FIRST_BANK + j // 16) * BANK_SIZE + AUX_OFFSET + j % 16
+        assert raw[off] == data[j]
+    assert m.playlist_bytes == data
+    assert m.signature == Nuvie().signature and m.control == Nuvie().control
+    blank = Nuvie().to_bytes()
+    assert raw.count(0) == blank.count(0) - (len(data) - data.count(0))
+
+
+def test_short_playlist_is_zero_padded():
+    m = Nuvie()
+    m.set_playlist_bytes(bytes([0xFF]) * PLAYLIST_SIZE)
+    m.set_playlist_bytes(b"\x00\x05\xe8\x00")
+    assert m.playlist_bytes == b"\x00\x05\xe8\x00" + bytes(PLAYLIST_SIZE - 4)
+    with pytest.raises(ValueError):
+        m.set_playlist_bytes(bytes(PLAYLIST_SIZE + 1))
+
+
+def test_nuvie_does_not_alias_caller_buffer():
+    buf = bytearray(REU_SIZE)
+    m = Nuvie(buf)
+    m.set_signature()
+    assert not any(buf)
+    buf[0] = 0xAA
+    assert m.to_bytes()[0] == 0

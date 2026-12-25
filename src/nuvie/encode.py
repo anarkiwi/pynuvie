@@ -9,12 +9,11 @@ the hi-res bitmap at the player's bitmap address via :mod:`nuvie.slotmap`.
 
 from __future__ import annotations
 
-import os
 import subprocess
-import tempfile
 
 from .nufli import HEIGHT, WIDTH
 from .palette import LUMA, nearest_index
+from .playlist import Playlist
 from .reu import MAX_FRAMES, SLOT_SIZE, Nuvie
 from .slotmap import runs
 
@@ -59,46 +58,45 @@ def encode_frame_slot(img, ink: int = 1, paper: int = 0) -> bytes:
 
 
 def _video_frames(video: str, fps: float, max_frames: int):
+    """Yield up to ``max_frames`` 320x200 RGB Pillow images decoded by ffmpeg."""
     from PIL import Image
 
-    with tempfile.TemporaryDirectory() as td:
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-i",
-                video,
-                "-vf",
-                f"fps={fps},scale={WIDTH}:{HEIGHT}",
-                "-frames:v",
-                str(max_frames),
-                os.path.join(td, "f%04d.png"),
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        names = sorted(os.listdir(td))
-        for n in names:
-            yield Image.open(os.path.join(td, n))
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-i",
+        video,
+        "-vf",
+        f"fps={fps},scale={WIDTH}:{HEIGHT}",
+        "-frames:v",
+        str(max_frames),
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-",
+    ]
+    frame_size = WIDTH * HEIGHT * 3
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
+        try:
+            while len(chunk := proc.stdout.read(frame_size)) == frame_size:
+                yield Image.frombytes("RGB", (WIDTH, HEIGHT), chunk)
+        except GeneratorExit:
+            proc.kill()
+            raise
+        if proc.wait() != 0:
+            raise subprocess.CalledProcessError(proc.returncode, cmd)
 
 
 def build_reu(frame_slots: list[bytes], out_path: str | None = None) -> Nuvie:
     """Pack frame slots into a NUVIE with a sequential play-through playlist."""
-    from .playlist import Playlist, Token
-
     movie = Nuvie()
     n = min(len(frame_slots), MAX_FRAMES)
     for i in range(n):
         movie.set_frame(i, frame_slots[i])
-    # playlist: show frame 0, play the rest forward, wrap to the start.
-    tokens = [Token(0x00, 0x00)]
-    remaining = n - 1
-    while remaining > 0:
-        step = min(remaining, 0xFF)
-        tokens.append(Token(0x91, step))  # play forward `step` frames
-        remaining -= step
-    tokens.append(Token(0xE8, 0x00))  # wrap to playlist start
-    movie.set_playlist(Playlist(tokens))
+    movie.set_playlist(Playlist.sequential(n))
     if out_path:
         movie.write(out_path)
     return movie
@@ -114,6 +112,7 @@ def encode_video(
     cohere: float = 600.0,
     mufflon_bin=None,
     workers: int = 1,
+    progress: bool = False,
 ) -> int:
     """Encode a video file into a full-colour, player-ready NUVIE ``.reu``.
 
@@ -135,5 +134,6 @@ def encode_video(
         cohere=cohere,
         mufflon_bin=mufflon_bin,
         workers=workers,
+        progress=progress,
     )
     return len(frames)

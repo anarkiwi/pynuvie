@@ -12,6 +12,8 @@ def test_classify():
     assert classify(0x42) is TokenKind.CHARSCREEN
     assert classify(0x8F) is TokenKind.PLAY_BACKWARD
     assert classify(0x8E) is TokenKind.PLAY_BACKWARD
+    assert classify(0x80) is TokenKind.PLAY_BACKWARD
+    assert classify(0x7F) is TokenKind.UNKNOWN
     assert classify(0x90) is TokenKind.HOLD
     assert classify(0x91) is TokenKind.PLAY_FORWARD
     assert classify(0x9F) is TokenKind.PLAY_FORWARD
@@ -71,3 +73,13 @@ def test_describe_does_not_crash():
     for cmd in range(256):
         for val in (0x00, 0x7F, 0xFF):
             Token(cmd, val).describe()
+
+
+@pytest.mark.parametrize("n,plays", [(1, []), (2, [1]), (256, [255]), (600, [255, 255, 89])])
+def test_sequential(n, plays):
+    pl = Playlist.sequential(n)
+    assert (pl[0].cmd, pl[0].value) == (0x00, 0x00)
+    assert [(t.cmd, t.value) for t in pl[1:-1]] == [(0x91, v) for v in plays]
+    assert sum(t.value for t in pl[1:-1]) == n - 1
+    assert pl[-1].wrap_address == 0x0800 and pl[-1].kind is TokenKind.END_WRAP_MUSIC_FREE
+    assert Playlist.parse(pl.to_bytes() + bytes(8)).to_bytes() == pl.to_bytes()

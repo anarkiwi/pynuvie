@@ -7,13 +7,21 @@ decode the barcode. If any link in encode → slot → container → DMA-map →
 regresses, a frame's barcode stops matching its index.
 """
 
+import io
 import os
+import subprocess
 import sys
 
 import pytest
 
-from nuvie import slotmap
-from nuvie.encode import BITMAP_C64_BASE, BITMAP_SIZE, build_reu, encode_frame_slot
+from nuvie import encode, slotmap
+from nuvie.encode import (
+    BITMAP_C64_BASE,
+    BITMAP_SIZE,
+    _video_frames,
+    build_reu,
+    encode_frame_slot,
+)
 from nuvie.reu import SLOT_SIZE, Nuvie
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "integration"))
@@ -75,3 +83,74 @@ def test_build_reu_playlist_and_validity():
     pl = list(movie.playlist)
     assert pl[0].image_number == 0
     assert pl[-1].is_end()
+
+
+FRAME_BYTES = 320 * 200 * 3
+
+
+class _FakeFfmpeg:
+    def __init__(self, cmd, payload, returncode):
+        self.cmd = cmd
+        self.stdout = io.BytesIO(payload)
+        self._exit = returncode
+        self.returncode = None
+        self.killed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.stdout.close()
+        self.wait()
+
+    def wait(self):
+        if self.returncode is None:
+            self.returncode = self._exit
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+        self.returncode = -9
+
+
+def _fake_popen(monkeypatch, payload, returncode=0):
+    made = []
+
+    def popen(cmd, **kwargs):
+        assert kwargs["stdout"] is subprocess.PIPE
+        proc = _FakeFfmpeg(cmd, payload, returncode)
+        made.append(proc)
+        return proc
+
+    monkeypatch.setattr(encode.subprocess, "Popen", popen)
+    return made
+
+
+def test_video_frames_streams_raw_rgb(monkeypatch):
+    raw = [bytes([10, 20, 30]) * (320 * 200), bytes([200, 100, 50]) * (320 * 200)]
+    made = _fake_popen(monkeypatch, raw[0] + raw[1] + b"trailing partial frame")
+    frames = list(_video_frames("in.mp4", 12.5, 7))
+    assert [f.size for f in frames] == [(320, 200)] * 2
+    assert [f.tobytes() for f in frames] == raw
+    cmd = made[0].cmd
+    assert cmd[cmd.index("-i") + 1] == "in.mp4"
+    assert cmd[cmd.index("-vf") + 1] == "fps=12.5,scale=320:200"
+    assert cmd[cmd.index("-frames:v") + 1] == "7"
+    assert cmd[cmd.index("-pix_fmt") + 1] == "rgb24" and cmd[-1] == "-"
+    assert not made[0].killed
+
+
+def test_video_frames_raises_on_ffmpeg_failure(monkeypatch):
+    _fake_popen(monkeypatch, bytes(FRAME_BYTES), returncode=1)
+    gen = _video_frames("bad.mp4", 12.5, 4)
+    assert next(gen).size == (320, 200)
+    with pytest.raises(subprocess.CalledProcessError):
+        next(gen)
+
+
+def test_video_frames_kills_ffmpeg_when_closed_early(monkeypatch):
+    made = _fake_popen(monkeypatch, bytes(FRAME_BYTES * 3))
+    gen = _video_frames("in.mp4", 12.5, 3)
+    next(gen)
+    gen.close()
+    assert made[0].killed

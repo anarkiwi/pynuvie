@@ -5,7 +5,7 @@ import os
 import pytest
 
 from nuvie.cli import main
-from nuvie.pack import _sequential_playlist
+from nuvie.playlist import Playlist
 from nuvie.reu import SLOT_SIZE, Nuvie
 
 
@@ -15,7 +15,7 @@ def _make_reu(path, frames=3):
         slot = bytearray(SLOT_SIZE)
         slot[0] = i + 1  # distinguishable frame content
         movie.set_frame(i, bytes(slot))
-    movie.set_playlist(_sequential_playlist(frames))
+    movie.set_playlist(Playlist.sequential(frames))
     movie.write(path)
     return movie
 

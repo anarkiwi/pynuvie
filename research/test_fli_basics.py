@@ -24,7 +24,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from nuvie._clean import encode_clean
 from nuvie._flibug import encode_flibug
 from nuvie.nufli import NufliImage
-from nuvie.pack import _sequential_playlist, build_slot
+from nuvie.pack import build_slot
+from nuvie.playlist import Playlist
 from nuvie.palette import C64_PALETTE
 from nuvie.reu import Nuvie
 
@@ -40,7 +41,7 @@ def make_reu(rgb, path):
     nuf.flibug = True
     mv = Nuvie()
     mv.set_frame(0, build_slot(nuf))
-    mv.set_playlist(_sequential_playlist(1))
+    mv.set_playlist(Playlist.sequential(1))
     mv.write(path)
 
 

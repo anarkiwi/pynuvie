@@ -13,13 +13,14 @@ def _img(colour):
     return Image.new("RGB", (320, 200), colour)
 
 
-def test_flibug_sets_body_and_flag():
+def test_flibug_sets_flag_and_initial_colours():
     from nuvie.nufli import NufliImage
+    from nuvie.palette import C64_PALETTE
 
-    nuf = NufliImage.from_image(_img((0, 0, 200)), backend="clean", flibug=True)
+    nuf = NufliImage.from_image(_img(C64_PALETTE[6]), backend="clean", flibug=True)
     assert nuf.flibug is True
-    # the flibug initial colours + colour table got written
-    assert nuf.body[0x1FF7] is not None
+    assert [nuf.body[o] for o in (0x1FF7, 0x1FF1, 0x1FF0, 0x1FF6)] == [6, 6, 6, 6]
+    assert NufliImage.from_image(_img(C64_PALETTE[6]), flibug=False).flibug is False
 
 
 def test_flibug_changes_displayer_per_content():
@@ -39,10 +40,3 @@ def test_flibug_changes_displayer_per_content():
     assert green != plain
     # left-edge content differs -> different packed slots
     assert green != yellow
-
-
-def test_flibug_implies_two_colour():
-    from nuvie.nufli import NufliImage
-
-    nuf = NufliImage.from_image(_img((0, 0, 0)), backend="clean", flibug=True)
-    assert nuf.flibug is True

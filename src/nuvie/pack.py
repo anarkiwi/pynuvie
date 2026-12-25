@@ -20,45 +20,31 @@ included here, with attribution, solely to interoperate with the NUVIE format.
 
 from __future__ import annotations
 
-import json
 import os
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from itertools import islice
 
+from ._displayer import COLOUR_COLS, DISPLAYER_LEN, generate
+from ._resources import data_bytes, data_json
 from .nufli import (
     _BITMAP_HI,
     _BITMAP_LO,
     _SPRITE_COLOUR_BASE,
     N_MAIN_SPRITES,
+    NUFLI_LOAD_ADDR,
     NUIFLI_SCRAM,
     NufliImage,
+    _flibug_sprite_offsets,
     _sprite_addr_map,
 )
+from .playlist import Playlist
 from .reu import MAX_FRAMES, SLOT_SIZE, Nuvie
 
 PART1_C64 = 0x1EE4  # source of the 80-byte part 1 (in the displayer stub)
 PART1_LEN = 0x50
 SOURCE_BASE = 0x1000  # pack_source.bin represents C64 $1000..$7A00
-
-
-def _data_path(name: str):
-    """Path to a bundled data file. Uses the module's own directory so it works on
-    every Python version and whether installed or run in-tree (the data dir has no
-    ``__init__``, which trips ``importlib.resources.files`` on 3.9)."""
-    from pathlib import Path
-
-    return Path(__file__).resolve().parent / "data" / name
-
-
-@lru_cache(maxsize=1)
-def _pack_source() -> bytes:
-    return bytes(_data_path("pack_source.bin").read_bytes())
-
-
-@lru_cache(maxsize=1)
-def _pack_table() -> list[dict]:
-    return json.loads(_data_path("pack_table.json").read_text())
+BODY_IN_SOURCE = NUFLI_LOAD_ADDR - SOURCE_BASE
 
 
 @lru_cache(maxsize=1)
@@ -82,6 +68,16 @@ def _graphics_offsets() -> frozenset:
     return frozenset(offs)
 
 
+@lru_cache(maxsize=1)
+def _flibug_offsets() -> frozenset:
+    """Body offsets of the flibug plane: sprite bitmaps, colour table, initial colours."""
+    offs = {o for plane in _flibug_sprite_offsets() for row in plane for o in row}
+    for base in COLOUR_COLS:
+        offs.update(range(base - 1, base + 101))
+    offs.update((0x1FF0, 0x1FF1, 0x1FF6, 0x1FF7))
+    return frozenset(offs)
+
+
 def build_slot(image: NufliImage) -> bytes:
     """Pack a :class:`~nuvie.nufli.NufliImage` into a 21840-byte NUVIE frame slot
     (part 1 + part 2) that plays on the reference player.
@@ -91,42 +87,20 @@ def build_slot(image: NufliImage) -> bytes:
     colour table); the per-frame displayer is regenerated from that table (see
     :mod:`nuvie._displayer`) and spliced in, so the left 24px renders the picture
     instead of VIC FLI-bug corruption. Otherwise the displayer template is kept."""
-    src = bytearray(_pack_source())  # C64 $1000..$7A00
+    src = bytearray(data_bytes("pack_source.bin"))
     body = image.body
-    for o in _graphics_offsets():  # overlay the encoder's graphics (C64 $2000+o)
-        src[o + 0x1000] = body[o]
-    if getattr(image, "flibug", False):
-        from ._displayer import COLOUR_COLS, DISPLAYER_LEN, generate
-        from ._flibug import _sprite_offsets
-
-        # overlay the flibug graphics the main _graphics_offsets pass doesn't cover
-        ho, mo = _sprite_offsets()
-        extra = {o for row in ho for o in row} | {o for row in mo for o in row}
-        for base in COLOUR_COLS:
-            extra.update(range(base - 1, base + 101))
-        extra.update((0x1FF0, 0x1FF1, 0x1FF6, 0x1FF7))
-        for o in extra:
-            src[o + 0x1000] = body[o]
-        src[0:DISPLAYER_LEN] = generate(body)  # regenerate displayer ($1000-$1ee3)
+    for o in _graphics_offsets():
+        src[o + BODY_IN_SOURCE] = body[o]
+    if image.flibug:
+        for o in _flibug_offsets():
+            src[o + BODY_IN_SOURCE] = body[o]
+        src[0:DISPLAYER_LEN] = generate(body)
     slot = bytearray(SLOT_SIZE)
     slot[0:PART1_LEN] = src[PART1_C64 - SOURCE_BASE : PART1_C64 - SOURCE_BASE + PART1_LEN]
-    for d in _pack_table():
+    for d in data_json("pack_table.json"):
         si = d["c64"] - SOURCE_BASE
         slot[PART1_LEN + d["reu"] : PART1_LEN + d["reu"] + d["len"]] = src[si : si + d["len"]]
     return bytes(slot)
-
-
-def _sequential_playlist(n: int):
-    from .playlist import Playlist, Token
-
-    tokens = [Token(0x00, 0x00)]
-    remaining = n - 1
-    while remaining > 0:
-        step = min(remaining, 0xFF)
-        tokens.append(Token(0x91, step))
-        remaining -= step
-    tokens.append(Token(0xE8, 0x00))  # wrap to the start
-    return Playlist(tokens)
 
 
 def _encode_slot(task) -> bytes:
@@ -139,15 +113,26 @@ def _encode_slot(task) -> bytes:
 
 
 def _pin_blas_threads() -> None:
-    """Worker initialiser: one BLAS thread per process so the pool doesn't
-    oversubscribe cores (each frame encode is already CPU-bound on its own)."""
-    for var in (
-        "OMP_NUM_THREADS",
-        "OPENBLAS_NUM_THREADS",
-        "MKL_NUM_THREADS",
-        "NUMEXPR_NUM_THREADS",
-    ):
-        os.environ.setdefault(var, "1")
+    """Worker initialiser: one BLAS thread per process, so the pool fills the cores."""
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ[var] = "1"
+
+
+def _available_cpus() -> int:
+    """CPUs this process may run on (its affinity mask where the platform has one)."""
+    try:
+        return len(os.sched_getaffinity(0))
+    except AttributeError:  # pragma: no cover
+        return os.cpu_count() or 1
+
+
+def _encode_slots(tasks: list, workers: int):
+    """Yield each task's packed slot in order, from ``workers`` processes if > 1."""
+    if workers <= 1:
+        yield from map(_encode_slot, tasks)
+        return
+    with ProcessPoolExecutor(max_workers=workers, initializer=_pin_blas_threads) as pool:
+        yield from pool.map(_encode_slot, tasks)
 
 
 def build_movie(
@@ -158,36 +143,26 @@ def build_movie(
     cohere: float = 600.0,
     mufflon_bin=None,
     workers: int = 1,
+    progress: bool = False,
 ) -> Nuvie:
-    """Encode an iterable of Pillow images into a full-colour NUVIE.
+    """Encode an iterable of Pillow images into a full-colour, sequentially played NUVIE.
 
-    Each image is NUFLI-encoded (``backend`` = ``"clean"`` pynuvie encoder, or
-    ``"mufflon"`` to drive the real binary) and packed into its slot; a sequential
-    play-through playlist is generated. With ``flibug`` (default) the left-24px
-    edge is generated so it follows the picture instead of showing VIC FLI-bug
-    corruption.
-
-    Frame encoding is independent per frame, so ``workers`` spreads it across a
-    process pool: ``1`` (default) encodes serially; ``>1`` uses that many workers;
-    ``<=0`` uses one per CPU. The numba kernel's on-disk cache is shared across
-    workers, so only the first pays the compile cost.
+    ``backend``, ``flibug``, ``cohere`` and ``mufflon_bin`` are passed to
+    :meth:`NufliImage.from_image`. ``workers`` sets the encoding processes (1 =
+    serial, <=0 = one per CPU, capped at 32); ``progress`` shows a tqdm bar.
     """
     movie = Nuvie()
-    frames = list(islice(images, MAX_FRAMES))
-    n = len(frames)
-    tasks = [(img, backend, flibug, cohere, mufflon_bin) for img in frames]
+    tasks = [(img, backend, flibug, cohere, mufflon_bin) for img in islice(images, MAX_FRAMES)]
+    if workers <= 0:
+        workers = min(32, _available_cpus())
+    slots = _encode_slots(tasks, min(workers, len(tasks)))
+    if progress:
+        from tqdm import tqdm
 
-    if workers != 1 and n > 1:
-        auto = min(32, os.cpu_count() or 1)  # cap auto so we don't spawn a heavy process per core
-        nw = min(workers if workers > 0 else auto, n)
-        with ProcessPoolExecutor(max_workers=nw, initializer=_pin_blas_threads) as pool:
-            for i, slot in enumerate(pool.map(_encode_slot, tasks, chunksize=1)):
-                movie.set_frame(i, slot)
-    else:
-        for i, task in enumerate(tasks):
-            movie.set_frame(i, _encode_slot(task))
-
-    movie.set_playlist(_sequential_playlist(n))
+        slots = tqdm(slots, total=len(tasks), unit="frame", desc="encode")
+    for i, slot in enumerate(slots):
+        movie.set_frame(i, slot)
+    movie.set_playlist(Playlist.sequential(len(tasks)))
     if out_path:
         movie.write(out_path)
     return movie

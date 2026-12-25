@@ -1,7 +1,7 @@
 """The NUVIE REU container format.
 
-A NUVIE is a 16 MiB Commodore 64 REU (RAM Expansion Unit) image: 256 banks of
-64 KiB. It holds up to 768 NUFLI frames, an optional SID soundtrack, and a
+A NUVIE is a full-size Commodore 64 REU (RAM Expansion Unit) image: 256 banks of
+``$10000`` bytes. It holds up to 768 NUFLI frames, an optional SID soundtrack, and a
 playlist that scripts playback. This module reads and writes that container
 without an emulator.
 
@@ -42,7 +42,7 @@ from .playlist import Playlist
 
 BANK_SIZE = 0x10000
 N_BANKS = 256
-REU_SIZE = N_BANKS * BANK_SIZE  # 16 MiB
+REU_SIZE = N_BANKS * BANK_SIZE
 IMAGES_PER_BANK = 3
 MAX_FRAMES = N_BANKS * IMAGES_PER_BANK  # 768
 
@@ -84,6 +84,12 @@ def part1_offset(slot: int) -> int:
 
 def part2_offset(slot: int) -> int:
     return PART2_BASE + slot * PART2_SIZE
+
+
+def _playlist_column(k: int) -> slice:
+    """REU slice selecting aux byte ``k`` of every playlist bank, in bank order."""
+    first = PLAYLIST_FIRST_BANK * BANK_SIZE + AUX_OFFSET + k
+    return slice(first, first + PLAYLIST_BANKS * BANK_SIZE, BANK_SIZE)
 
 
 @dataclass
@@ -151,10 +157,9 @@ class Nuvie:
     """A NUVIE REU image. Read with :meth:`read`/:meth:`from_bytes`, write with
     :meth:`write`/:meth:`to_bytes`. Frames are accessed as raw 21840-byte slots."""
 
-    def __init__(self, data: bytearray | None = None):
+    def __init__(self, data: bytes | bytearray | memoryview | None = None):
         if data is None:
-            data = bytearray(REU_SIZE)
-            self._data = data
+            self._data = bytearray(REU_SIZE)
             self.set_signature()
             self.set_control(Control(charset=0xA7))
         else:
@@ -165,12 +170,12 @@ class Nuvie:
     # --- construction ---
     @classmethod
     def from_bytes(cls, data: bytes) -> Nuvie:
-        return cls(bytearray(data))
+        return cls(data)
 
     @classmethod
     def read(cls, path: str) -> Nuvie:
         with open(path, "rb") as f:
-            return cls(bytearray(f.read()))
+            return cls(f.read())
 
     def to_bytes(self) -> bytes:
         return bytes(self._data)
@@ -246,20 +251,16 @@ class Nuvie:
     @property
     def playlist_bytes(self) -> bytes:
         out = bytearray(PLAYLIST_SIZE)
-        for j in range(PLAYLIST_SIZE):
-            bank = PLAYLIST_FIRST_BANK + j // AUX_SIZE
-            off = bank * BANK_SIZE + AUX_OFFSET + (j % AUX_SIZE)
-            out[j] = self._data[off]
+        for k in range(AUX_SIZE):
+            out[k::AUX_SIZE] = self._data[_playlist_column(k)]
         return bytes(out)
 
     def set_playlist_bytes(self, data: bytes) -> None:
         if len(data) > PLAYLIST_SIZE:
             raise ValueError(f"playlist must be <= {PLAYLIST_SIZE} bytes")
         data = bytes(data) + bytes(PLAYLIST_SIZE - len(data))
-        for j in range(PLAYLIST_SIZE):
-            bank = PLAYLIST_FIRST_BANK + j // AUX_SIZE
-            off = bank * BANK_SIZE + AUX_OFFSET + (j % AUX_SIZE)
-            self._data[off] = data[j]
+        for k in range(AUX_SIZE):
+            self._data[_playlist_column(k)] = data[k::AUX_SIZE]
 
     @property
     def playlist(self) -> Playlist:

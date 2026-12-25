@@ -24,6 +24,8 @@ buffer at that base.
 
 from __future__ import annotations
 
+from functools import cache
+
 from .palette import C64_PALETTE
 
 WIDTH, HEIGHT = 320, 200
@@ -166,13 +168,38 @@ NUIFLI_SPRAM: list[int] = (
 )
 
 
-def _sprite_addr_map() -> dict:
-    """Map (y, col) -> body offset of the sprite-bitmap byte, replicating
-    mufflon's render() addressing (col 0..17 == 6 sprites x 3 bytes)."""
-    out = {}
+# Flibug sprite-bitmap row addresses per line-pair (mufflon `flibug_*_spram`).
+_FLIBUG_HIRES_SPRAM = (
+    [0x59C0, 0x5980, 0x5940, 0x5900, 0x58C0, 0x5880, 0x5840, 0x5800] * 8
+    + [0x1200, 0x1240, 0x1280, 0x12C0] * 5
+    + [0x1240, 0x1280, 0x12C0, 0x1200] * 4
+)
+_FLIBUG_MULTI_SPRAM = (
+    [0x57C0, 0x5780, 0x5740, 0x5700, 0x56C0, 0x5680, 0x5640, 0x5600] * 8
+    + [0x0000, 0x0040, 0x0080, 0x00C0] * 5
+    + [0x0040, 0x0080, 0x00C0, 0x0000] * 4
+)
+
+
+def _sprite_rows():
+    """First sprite-data byte row (0..62) of each raster line, as mufflon's render()."""
     row = 5
-    ncols = (WIDTH - 8 - FLIBUG_WIDTH) // 8 // 2  # 18
     for y in range(HEIGHT):
+        yield row
+        if (y & 1) == 0:
+            row += 3
+        if row > 0x3F:
+            row &= 0x3F
+        elif row == 0x3F:
+            row = 0
+
+
+@cache
+def _sprite_addr_map() -> dict:
+    """Map (y, col) -> body offset of the main sprite-bitmap byte (col 0..17)."""
+    out = {}
+    ncols = (WIDTH - 8 - FLIBUG_WIDTH) // 8 // 2
+    for y, row in enumerate(_sprite_rows()):
         for col in range(ncols):
             srow = (row + (col % 3)) & 0x3F
             if col >= 15 and y < 128:
@@ -180,22 +207,21 @@ def _sprite_addr_map() -> dict:
             else:
                 addr = NUIFLI_SPRAM[y // 2] + srow + (col // 3) * 0x40
             out[(y, col)] = addr
-        if (y & 1) == 0:
-            row += 3
-        if row > 0x3F:
-            row &= 0x3F
-        elif row == 0x3F:
-            row = 0
     return out
 
 
-_SPRITE_MAP = None
+@cache
+def _flibug_sprite_offsets() -> tuple:
+    """Body offsets ``[y][byte]`` of the hi-res and multicolour flibug sprite rows."""
+    planes = ([], [])
+    for y, row in enumerate(_sprite_rows()):
+        for plane, spram in zip(planes, (_FLIBUG_HIRES_SPRAM, _FLIBUG_MULTI_SPRAM)):
+            plane.append([spram[y // 2] + ((row + b) & 0x3F) for b in range(3)])
+    return planes
 
 
-def _bitmap_bit(bitmap: bytes, x: int, y: int) -> int:
-    """Standard C64 hi-res bitmap pixel: 1 == ink, 0 == paper."""
-    cell = (y >> 3) * 320 + (x >> 3) * 8 + (y & 7)
-    return (bitmap[cell] >> (7 - (x & 7))) & 1
+# The eight pixels of a bitmap or sprite byte, leftmost (bit 7) first.
+_BYTE_BITS = [tuple((byte >> (7 - i)) & 1 for i in range(8)) for byte in range(256)]
 
 
 class NufliImage:
@@ -233,7 +259,7 @@ class NufliImage:
 
         Two backends:
 
-        * ``backend="clean"`` (default, pure-Python, no external tools): pynuvie's
+        * ``backend="clean"`` (default, no external tools): pynuvie's
           own FLI-structure-aware encoder (:mod:`nuvie._clean`) -- co-designs the
           per-cell ink/paper + per-region sprite colour with a 2px-pair
           error-diffusion dither and vertical coherence (``cohere``).
@@ -286,67 +312,50 @@ class NufliImage:
     def decode_indices(self, sprites: bool = True) -> list[list[int]]:
         """Decode to a ``HEIGHT`` x ``WIDTH`` grid of C64 palette indices.
 
-        Combines the hi-res bitmap, the per-8x2 FLI screen-RAM ink/paper, and (when
-        ``sprites`` is set) the six main hi-res sprites that provide NUFLI's third
-        colour across ``x`` in [24, 312). Validated against mufflon's own rendering
-        to the dithering-noise floor over that region. The left 24px "flibug" edge
-        (a multicolour + hi-res sprite pair with per-line colour switching) is not
-        decoded, so those columns fall back to the raw bitmap colours.
+        Combines the hi-res bitmap, the per-8x2 FLI screen-RAM ink/paper and, with
+        ``sprites``, the six main sprites' third colour over ``x`` in [24, 312).
+        The left 24px flibug sprites are not decoded: that edge shows raw bitmap colours.
         """
-        global _SPRITE_MAP
-        bitmap = self.bitmap()
-        if sprites and _SPRITE_MAP is None:
-            _SPRITE_MAP = _sprite_addr_map()
+        bitmap, body = self.bitmap(), self.body
         out: list[list[int]] = []
         for y in range(HEIGHT):
-            lp = y >> 1
-            row = [0] * WIDTH
-            for col in range(40):
-                sb = self.body[NUIFLI_SCRAM[lp] + col]
-                ink, paper = (sb >> 4) & 0xF, sb & 0xF
-                base = col * 8
-                for px in range(8):
-                    x = base + px
-                    row[x] = ink if _bitmap_bit(bitmap, x, y) else paper
+            scram = NUIFLI_SCRAM[y >> 1]
+            cell = (y >> 3) * WIDTH + (y & 7)
+            row: list[int] = []
+            for col in range(WIDTH // 8):
+                sb = body[scram + col]
+                paper_ink = (sb & 0xF, sb >> 4)
+                row += [paper_ink[bit] for bit in _BYTE_BITS[bitmap[cell + col * 8]]]
             if sprites:
                 self._apply_sprites(row, y, bitmap)
             out.append(row)
         return out
 
     def _apply_sprites(self, row: list[int], y: int, bitmap: bytes) -> None:
-        """Overlay the six main hi-res sprites (third colour) onto a decoded row."""
-        lp = y >> 1
-        end = MAIN_SPRITE_X0 + N_MAIN_SPRITES * MAIN_SPRITE_W
-        for x in range(MAIN_SPRITE_X0, min(end, WIDTH)):
-            if _bitmap_bit(bitmap, x, y):
-                continue  # foreground hi-res pixel wins over the sprite plane
-            rel = x - MAIN_SPRITE_X0
-            sprite = rel // MAIN_SPRITE_W
-            within = (rel % MAIN_SPRITE_W) // 2  # 0..23, double-width
-            byte = self.body[_SPRITE_MAP[(y, sprite * 3 + within // 8)]]
-            if (byte >> (7 - (within & 7))) & 1:
-                row[x] = self.body[_SPRITE_COLOUR_BASE[sprite] + lp] & 0xF
+        """Overlay the main sprites' colour on a decoded row, wherever the bitmap shows paper."""
+        sprite_map = _sprite_addr_map()
+        cell = (y >> 3) * WIDTH + (y & 7)
+        for col in range(N_MAIN_SPRITES * 3):
+            lit = self.body[sprite_map[(y, col)]]
+            if not lit:
+                continue
+            colour = self.body[_SPRITE_COLOUR_BASE[col // 3] + (y >> 1)] & 0xF
+            x0 = MAIN_SPRITE_X0 + col * 16
+            ink = _BYTE_BITS[bitmap[cell + x0]] + _BYTE_BITS[bitmap[cell + x0 + 8]]
+            for i, bit in enumerate(_BYTE_BITS[lit]):
+                if bit:
+                    for x in (2 * i, 2 * i + 1):
+                        if not ink[x]:
+                            row[x0 + x] = colour
 
-    def to_image(self, palette: list | None = None):
+    def to_image(self, palette: list | None = None, sprites: bool = True):
         """Render to a Pillow ``Image`` (requires the optional ``Pillow`` dep)."""
         from PIL import Image
 
         pal = palette or C64_PALETTE
-        img = Image.new("RGB", (WIDTH, HEIGHT))
-        px = img.load()
-        for y, row in enumerate(self.decode_indices()):
-            for x, idx in enumerate(row):
-                px[x, y] = pal[idx]
-        return img
+        rgb = bytes(v for row in self.decode_indices(sprites) for idx in row for v in pal[idx])
+        return Image.frombytes("RGB", (WIDTH, HEIGHT), rgb)
 
     def to_image_nosprites(self, palette: list | None = None):
         """Render without the sprite underlay (hi-res + FLI screen only)."""
-        from PIL import Image
-
-        pal = palette or C64_PALETTE
-        img = Image.new("RGB", (WIDTH, HEIGHT))
-        px = img.load()
-        for y, r in enumerate(self.decode_indices(sprites=False)):
-            for x, idx in enumerate(r):
-                px[x, y] = pal[idx]
-        return img
+        return self.to_image(palette, sprites=False)

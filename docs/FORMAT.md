@@ -145,7 +145,7 @@ colour switching applied by the displayer) is not decoded and falls back to the
 raw bitmap colours. All byte offsets come from the `mufflon` source.
 `NufliImage.from_image`
 **encodes** an image back into that layout (per-8×2 two-colour FLI, all 16
-colours across the frame) — a pure-Python, mufflon-free NUFLI encoder, verified
+colours across the frame) — a mufflon-free NUFLI encoder, verified
 to round-trip exactly through the decoder.
 
 ### Player display layout and the colour caveat

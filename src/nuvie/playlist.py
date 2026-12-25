@@ -70,9 +70,7 @@ def classify(cmd: int) -> TokenKind:
         return TokenKind.LOOP_END_KEEP
     if cmd == 0x90:
         return TokenKind.HOLD
-    if cmd == 0x8F:
-        return TokenKind.PLAY_BACKWARD
-    if 0x80 <= cmd <= 0x8E:
+    if 0x80 <= cmd <= 0x8F:
         return TokenKind.PLAY_BACKWARD
     if 0x91 <= cmd <= 0x9F:
         return TokenKind.PLAY_FORWARD
@@ -204,6 +202,18 @@ class Playlist:
             tokens.append(tok)
             if stop_at_end and tok.is_end():
                 break
+        return cls(tokens)
+
+    @classmethod
+    def sequential(cls, n: int) -> Playlist:
+        """Play ``n`` frames once through from frame 0, then wrap to the start."""
+        tokens = [Token(0x00, 0x00)]
+        remaining = n - 1
+        while remaining > 0:
+            step = min(remaining, 0xFF)
+            tokens.append(Token(0x91, step))
+            remaining -= step
+        tokens.append(Token(0xE8, 0x00))
         return cls(tokens)
 
     def to_bytes(self) -> bytes:
