@@ -30,7 +30,7 @@ dev = [
     "pynuvie[image]",
     "dejennings>=0.6.0",
     "pytest>=7", "pytest-cov", "pytest-xdist",
-    "pysayme>=0.14", "ruff", "black>=24", "pylint>=3.3",
+    "pysayme>=0.15", "ruff", "black>=24", "pylint>=3.3",
     "build",
 ]
 
@@ -57,6 +57,12 @@ fallback_version = "0.0.0"
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q --cov=nuvie --cov-report=term-missing --cov-fail-under=85"
+
+[tool.pysayme]
+roots = ["src", "tests", "research"]
+strict-roots = true
+strict-reasons = true
+vectorize = true
 
 [tool.ruff]
 line-length = 100

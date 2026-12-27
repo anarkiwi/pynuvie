@@ -38,11 +38,7 @@ def _decode_barcode_index(img: NufliImage) -> int:
 
         ink = _ink(img, cx_px // 8, cy // 2)
         bits.append(1 if LUMA[ink] > 128 else 0)
-    assert bits[0] == 1 and bits[-1] == 1, "guard bars missing"
-    val = 0
-    for b in bits[1:-1]:
-        val = (val << 1) | b
-    return val
+    return mm.barcode_index(bits)
 
 
 def main() -> int:

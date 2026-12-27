@@ -21,12 +21,11 @@ from nuvie._clean import _pick_sprite as pick_sprite
 from nuvie._clean import _segment_dist as segment_dist
 from nuvie._clean import _yuv as to_yuv
 from nuvie._clean import encode_clean
-from nuvie._flibug import _PAL as EDGE_PAL
-from nuvie._flibug import _WEIGHTS as WEIGHTS
 from nuvie._flibug import (
     COLOUR_COLS,
     encode_flibug,
 )
+from nuvie._flibug import _edge_inputs as edge_inputs
 from nuvie._flibug import _flibug_kernel as flibug_kernel
 from nuvie._flibug import _line_cost as line_cost
 from nuvie._flibug import _pair_cost as pair_cost
@@ -61,11 +60,7 @@ def _len2():
 
 def _edge(rgb_rows):
     """Flibug kernel inputs for a (200,24,3) edge image."""
-    arr = np.asarray(rgb_rows, dtype=np.int64)
-    err = np.abs((arr[:, :, None, :] - EDGE_PAL) * WEIGHTS).sum(axis=3).astype(np.int64)
-    nearest = err.argmin(axis=2)
-    used = (nearest.reshape(-1, 3, 8, 1) == np.arange(16)).any(axis=2)
-    return err, nearest, used
+    return edge_inputs(np.asarray(rgb_rows, dtype=np.int64))
 
 
 def _noise_edge(lines=8):
