@@ -207,6 +207,14 @@ def _flibug_kernel(err, nearest, used):
     return fb, inkpap, planes
 
 
+def _edge_inputs(arr):
+    """Kernel inputs for an (n,FLI,3) RGB edge: palette error, nearest colour, block use."""
+    err = np.abs((arr[:, :, None, :] - _PAL) * _WEIGHTS).sum(axis=3).astype(np.int64)
+    nearest = err.argmin(axis=2)
+    used = (nearest.reshape(-1, BLOCKS, 8, 1) == np.arange(16)).any(axis=2)
+    return err, nearest, used
+
+
 def encode_flibug(img, body: bytearray, has_main: bool = False) -> None:
     """Overlay the flibug plane for Pillow image ``img`` onto NUFLI ``body``.
 
@@ -215,10 +223,7 @@ def encode_flibug(img, body: bytearray, has_main: bool = False) -> None:
     holds the underlay's sprite colours, so switches go only into free slots.
     """
     arr = np.asarray(img.convert("RGB").resize((WIDTH, HEIGHT)), dtype=np.int64)
-    err = np.abs((arr[:, :FLI, None, :] - _PAL) * _WEIGHTS).sum(axis=3).astype(np.int64)
-    nearest = err.argmin(axis=2)
-    used = (nearest.reshape(HEIGHT, BLOCKS, 8, 1) == np.arange(16)).any(axis=2)
-    fb, inkpap, planes = _flibug_kernel(err, nearest, used)
+    fb, inkpap, planes = _flibug_kernel(*_edge_inputs(arr[:, :FLI]))
 
     view = np.frombuffer(body, np.uint8)
     view[_BITMAP_IDX], view[_HSPR_IDX], view[_MSPR_IDX] = planes

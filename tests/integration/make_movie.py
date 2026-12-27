@@ -28,7 +28,7 @@ import os
 import subprocess
 
 WIDTH, HEIGHT = 320, 200
-DEFAULT_FRAMES = 256  # ~20s at 12.5fps; spans 86 REU banks (3 frames/bank)
+DEFAULT_FRAMES = 256  # spans several REU banks at three frames a bank
 FPS = 12
 
 # Pepto C64 palette (index -> RGB).
@@ -81,6 +81,12 @@ def expected_bits(i: int) -> list[int]:
     """Expected cell values for frame ``i``: [guard, bitN-1..bit0, guard]."""
     bits = [(i >> b) & 1 for b in range(BARCODE_BITS - 1, -1, -1)]
     return [1, *bits, 1]
+
+
+def barcode_index(bits: list[int]) -> int:
+    """Frame index a row of barcode cells (incl. both guards) encodes."""
+    assert bits[0] == 1 and bits[-1] == 1, "guard bars missing"
+    return int("".join(map(str, bits[1:-1])), 2)
 
 
 def make_frame(i: int):

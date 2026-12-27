@@ -48,15 +48,6 @@ def _read_barcode(bmp):
     return bits
 
 
-def _decode_index(bmp):
-    bits = _read_barcode(bmp)
-    assert bits[0] == 1 and bits[-1] == 1, "guard bars missing"
-    val = 0
-    for b in bits[1:-1]:
-        val = (val << 1) | b
-    return val
-
-
 def test_encoded_frame_is_lossless_through_container():
     slot = encode_frame_slot(make_movie.make_frame(0))
     assert len(slot) == SLOT_SIZE
@@ -73,7 +64,7 @@ def test_barcode_survives_full_pipeline(frame):
     movie = Nuvie.from_bytes(movie.to_bytes())
     mem = slotmap.scatter(movie.frame(frame))
     bmp = mem[BITMAP_C64_BASE : BITMAP_C64_BASE + BITMAP_SIZE]
-    assert _decode_index(bmp) == frame % 1024
+    assert make_movie.barcode_index(_read_barcode(bmp)) == frame % 1024
 
 
 def test_build_reu_playlist_and_validity():
