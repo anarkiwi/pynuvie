@@ -33,6 +33,12 @@ jobs:
           ruff check src tests
           black --check src tests research
           pylint src tests
-          pysayme check research/nuviemaker_flibug/dis6502.py --behaviour --dist dejennings numpy
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pysayme
+          key: pysayme-${{ runner.os }}-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pysayme-${{ runner.os }}-${{ matrix.python-version }}-
+      - name: pysayme
+        run: pysayme check --behaviour
       - name: Test
         run: python -m pytest -n auto --dist=worksteal   # coverage gate comes from pyproject addopts
