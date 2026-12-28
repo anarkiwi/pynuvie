@@ -42,3 +42,12 @@ jobs:
         run: pysayme check --behaviour
       - name: Test
         run: python -m pytest -n auto --dist=worksteal   # coverage gate comes from pyproject addopts
+  ci:
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
